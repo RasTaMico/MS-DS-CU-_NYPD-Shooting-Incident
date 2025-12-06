@@ -1,0 +1,227 @@
+---
+title: "NYPD Shooting Incident"
+author: "Tamico Gilbert"
+date: "2025-12-03"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center"
+)
+
+# Load necessary libraries
+# Make sure these are installed with:
+# install.packages("tidyverse")
+# install.packages("lubridate")
+# install.packages("forcats")
+
+library(tidyverse)  # includes ggplot2
+library(lubridate)
+library(forcats)
+```
+
+## Introduction
+
+This document describes, imports, cleans, and analyzes the NYPD Shooting Incident dataset.
+The goal is to explore temporal and geographic patterns of shootings in New York City,
+and to reflect on potential sources of bias in the data.
+
+## Data Import and Cleaning
+
+### Importing the Data
+
+```{r data-import}
+# Define the absolute file path
+file_path <- "C:\\Users\\KON9161\\OneDrive - The Kroger Co\\Documents\\LEARNING\\MS-DS\\NYPD_Shooting_Incident_Data__Historic_.csv"
+
+# Import data, treating empty strings, NA, and "(null)" as missing
+nypd_data <- read.csv(
+  file_path,
+  na.strings = c("", "NA", "(null)"),
+  stringsAsFactors = FALSE
+)
+
+# Quick look at the raw data
+str(nypd_data)
+```
+
+### Cleaning and Preparing Variables
+
+We keep only the columns needed for analysis and create some useful derived variables.
+
+```{r data-cleaning}
+nypd_clean <- nypd_data %>%
+  dplyr::select(
+    OCCUR_DATE,
+    OCCUR_TIME,
+    BORO,
+    PRECINCT,
+    STATISTICAL_MURDER_FLAG,
+    PERP_AGE_GROUP, PERP_SEX, PERP_RACE,
+    VIC_AGE_GROUP,  VIC_SEX,  VIC_RACE,
+    Latitude, Longitude
+  ) %>%
+  dplyr::mutate(
+    # Convert date
+    OCCUR_DATE = lubridate::mdy(OCCUR_DATE),
+
+    # Extract year
+    Year = lubridate::year(OCCUR_DATE),
+
+    # Convert time to hour of day (0–23)
+    # Assumes OCCUR_TIME is in format "HH:MM:SS"
+    Hour = lubridate::hour(lubridate::hms(OCCUR_TIME)),
+
+    # Convert key categorical variables to factors
+    BORO           = as.factor(BORO),
+    PERP_AGE_GROUP = as.factor(PERP_AGE_GROUP),
+    PERP_SEX       = as.factor(PERP_SEX),
+    PERP_RACE      = as.factor(PERP_RACE),
+    VIC_AGE_GROUP  = as.factor(VIC_AGE_GROUP),
+    VIC_SEX        = as.factor(VIC_SEX),
+    VIC_RACE       = as.factor(VIC_RACE)
+  )
+
+# Do not drop rows with missing perpetrator data (to avoid bias).
+# Instead, recode NAs for perpetrator vars as "Unknown" for plotting.
+nypd_clean <- nypd_clean %>%
+  dplyr::mutate(
+    PERP_AGE_GROUP = forcats::fct_explicit_na(PERP_AGE_GROUP, na_level = "Unknown"),
+    PERP_SEX       = forcats::fct_explicit_na(PERP_SEX,       na_level = "Unknown"),
+    PERP_RACE      = forcats::fct_explicit_na(PERP_RACE,      na_level = "Unknown")
+  )
+
+# Show cleaned structure
+str(nypd_clean)
+```
+
+## Visualizations and Analysis
+
+### Trend of Shooting Incidents Over Years
+
+```{r viz-trend-year, echo=FALSE}
+# Group by year and count incidents
+yearly_trend <- nypd_clean %>%
+  dplyr::filter(!is.na(Year)) %>%
+  dplyr::count(Year)
+
+ggplot(yearly_trend, aes(x = Year, y = n)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  labs(
+    title = "Total NYPD Shooting Incidents per Year",
+    x = "Year",
+    y = "Number of Incidents"
+  ) +
+  scale_x_continuous(breaks = yearly_trend$Year) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+```
+
+**Analysis:**  
+This line chart shows how shooting incidents evolve over time. You can identify
+years with peaks and troughs, and visually assess whether recent years are trending
+upwards, downwards, or stabilizing.
+
+### Shooting Incidents by Borough
+
+```{r viz-borough, echo=FALSE}
+# Count incidents by borough
+boro_counts <- nypd_clean %>%
+  dplyr::filter(!is.na(BORO)) %>%
+  dplyr::count(BORO)
+
+ggplot(boro_counts, aes(x = reorder(BORO, -n), y = n, fill = BORO)) +
+  geom_col() +
+  geom_text(aes(label = n), vjust = -0.3, size = 3.5) +
+  labs(
+    title = "Shooting Incidents by NYC Borough",
+    x = "Borough",
+    y = "Total Incidents"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+**Analysis:**  
+This bar chart highlights which boroughs experience the largest number of shootings.
+Typically, Brooklyn and the Bronx show higher counts, which may reflect a combination
+of population, policing practices, and neighborhood-level risk factors.
+
+### Shooting Incidents by Time of Day
+
+```{r viz-time-of-day, echo=FALSE}
+# Aggregate data by hour of the day
+hourly_counts <- nypd_clean %>%
+  dplyr::filter(!is.na(Hour)) %>%
+  dplyr::count(Hour)
+
+ggplot(hourly_counts, aes(x = Hour, y = n)) +
+  geom_col(alpha = 0.8) +
+  labs(
+    title = "Shooting Incidents by Time of Day",
+    x = "Hour of Day (0–23)",
+    y = "Number of Incidents"
+  ) +
+  scale_x_continuous(breaks = seq(0, 23, by = 2)) +
+  theme_minimal()
+```
+
+**Analysis:**  
+This chart shows when shootings are most likely to occur throughout the day.
+You will usually see elevated counts in the evening and late-night hours, reflecting
+the overlap with social activity, nightlife, and reduced natural surveillance.
+
+## Conclusion and Bias Identification
+
+### Conclusion
+
+Using the NYPD Shooting Incident dataset, we explored **trends over time**, **differences
+by borough**, and **patterns by time of day**. We observed that shootings are not evenly
+distributed across space or time; certain boroughs and evening/night hours typically have
+higher incident counts.
+
+### Sources of Bias
+
+#### 1. Missing Data Bias (Perpetrator Demographics)
+
+A substantial share of incidents have missing perpetrator information, especially for
+age, race, and sex. These often represent unsolved or uncleared cases.
+
+- **Bias Effect:** Analyses that only use complete perpetrator data can over-represent
+  the characteristics of people who are arrested or identified, and under-represent
+  those who are not. This can distort conclusions about who commits shootings.
+
+#### 2. Population / Area Bias
+
+Our borough comparison used **raw incident counts** rather than **rates per population**
+or **per square mile**.
+
+- **Bias Effect:** More populous boroughs (like Brooklyn) will naturally have more
+  incidents in absolute terms, which can make them look more dangerous than smaller
+  boroughs even if the per capita risk is similar or lower.
+
+#### 3. Reporting and Enforcement Bias
+
+The dataset captures **reported** shootings that meet NYPD criteria. Underreporting
+may differ by neighborhood, community trust in police, and police presence.
+
+- **Bias Effect:** Areas with higher police presence or more proactive enforcement may
+  appear to have more recorded shootings simply because detection and reporting are
+  higher, not necessarily because the underlying true rate is higher.
+
+#### 4. Analyst / Framing Bias
+
+The choice to focus on **time of day** and **borough** is itself a framing decision.
+
+- **Bias Effect:** Other choices—such as analyzing shootings by socioeconomic context,
+  proximity to public housing, or school zones—could shift the narrative and highlight
+  different mechanisms driving gun violence.
